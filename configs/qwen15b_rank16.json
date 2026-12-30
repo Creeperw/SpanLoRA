@@ -1,0 +1,50 @@
+{
+  "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+  "model_type": "qwen2",
+  "budget_rank": 16,
+  "expected_trainable_parameters": 2752512,
+  "adapter": {
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj"
+    ],
+    "common_rank_by_target": {
+      "q_proj": 7,
+      "k_proj": 3,
+      "v_proj": 3
+    },
+    "private_rank": 3,
+    "alpha": 32,
+    "dropout": 0.05,
+    "pas_lambda": 0.1,
+    "pas_eps": 0.000001
+  },
+  "training": {
+    "epochs": 3,
+    "micro_batch_size": 8,
+    "gradient_accumulation_steps": 8,
+    "max_sequence_length": 1536,
+    "loss_chunk_tokens": 1024,
+    "learning_rate": 0.0003,
+    "weight_decay": 0,
+    "adam_betas": [
+      0.9,
+      0.999
+    ],
+    "adam_epsilon": 1e-8,
+    "warmup_ratio": 0.03,
+    "max_grad_norm": 1,
+    "neftune_noise_alpha": 2
+  },
+  "evaluation": {
+    "seed": 42,
+    "pas_lambda": 0.1,
+    "max_new_tokens": 2048,
+    "max_num_seqs": 128,
+    "eos_token_ids": [
+      151645,
+      151643
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "twinbasis-lora"
+version = "0.2.0"
+description = "TwinBasis-LoRA with activation-based routing for multi-task fine-tuning"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.5",
+    "safetensors>=0.4",
+    "numpy>=1.24",
+    "transformers>=5.8.1,<6",
+    "sacrebleu>=2.5,<3",
+    "rouge-score==0.1.2",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+vllm = ["vllm==0.22.0", "ninja"]
+
+[project.entry-points."vllm.general_plugins"]
+twinbasis = "twinbasis.inference:register"
+
+[tool.setuptools]
+packages = ["twinbasis"]
+
+[tool.ruff]
+line-length = 100
