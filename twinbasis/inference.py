@@ -31,6 +31,9 @@ class InferenceAdapter(nn.Module):
         self.in_features = expected_in
         self.out_features = expected_out
         target = prefix.rsplit(".", 1)[-1]
+        if "basis_groups" in spec or "branch_ranks_by_target" in spec:
+            self._init_grouped(spec, tensors, prefix, device, target, expected_in, expected_out)
+            return
         self.common_rank = spec["common_rank_by_target"][target]
         self.private_rank = spec["private_rank"]
         if any(type(r) is not int or r <= 0 for r in (self.common_rank, self.private_rank)):
@@ -65,7 +68,63 @@ class InferenceAdapter(nn.Module):
         self.register_buffer("private_b", get("private_B", expected_out, self.private_rank))
         self.register_buffer("route", get("lora_route", 4, expected_in))
 
+    def _init_grouped(self, spec, tensors, prefix, device, target, expected_in, expected_out):
+        groups = spec["basis_groups"]
+        ranks = spec["branch_ranks_by_target"][target]
+        if len(groups) != 4 or len(ranks) != 4:
+            raise ValueError("Grouped adapters require four branch groups and ranks")
+        if any(len({ranks[i] for i, group in enumerate(groups) if group == g}) != 1 for g in set(groups)):
+            raise ValueError("Branches sharing a basis must have the same rank")
+        self.grouped = True
+        self.branch_ranks = tuple(ranks)
+        self.basis_groups = tuple(groups)
+        alpha = float(spec["alpha"])
+        self.scales = tuple(alpha / rank for rank in ranks)
+        self.pas_lambda = float(spec["pas_lambda"])
+        self.pas_eps = float(spec.get("pas_eps", 1e-6))
+        if not math.isfinite(alpha) or alpha <= 0:
+            raise ValueError("Invalid adapter alpha")
+        if not math.isfinite(self.pas_lambda) or self.pas_lambda < 0:
+            raise ValueError("Invalid evaluation PAS coefficient")
+        if not math.isfinite(self.pas_eps) or self.pas_eps <= 0:
+            raise ValueError("Invalid PAS epsilon")
+        self.used_keys = set()
+
+        def get(suffix, rows, columns):
+            key = f"{prefix}.{suffix}.weight"
+            value = tensors[key]
+            if tuple(value.shape) != (rows, columns):
+                raise ValueError(f"Adapter shape mismatch for {key}")
+            if value.dtype != torch.float32 or not torch.isfinite(value).all():
+                raise ValueError(f"Expected finite FP32 weights for {key}")
+            self.used_keys.add(key)
+            return value.to(device=device)
+
+        for i, rank in enumerate(ranks):
+            self.register_buffer(f"branch_a_{i}", get(f"branch_A.{i}", rank, expected_in))
+        for group in range(max(groups) + 1):
+            rank = next(rank for i, rank in enumerate(ranks) if groups[i] == group)
+            self.register_buffer(
+                f"basis_b_{group}", get(f"basis_B.{group}", expected_out, rank)
+            )
+        self.register_buffer("route", get("lora_route", 4, expected_in))
+
     def forward(self, x):
+        if getattr(self, "grouped", False):
+            with torch.autocast(device_type=x.device.type, enabled=False):
+                x = x.float()
+                activations = [F.linear(x, getattr(self, f"branch_a_{i}")) for i in range(4)]
+                logits = pas_logits(
+                    F.linear(x, self.route), activations, self.pas_lambda, self.pas_eps
+                )
+                gates = logits.softmax(dim=-1)
+                terms = []
+                for i, activation in enumerate(activations):
+                    value = F.linear(
+                        activation, getattr(self, f"basis_b_{self.basis_groups[i]}")
+                    )
+                    terms.append(gates[..., i : i + 1] * value * self.scales[i])
+                return torch.stack(terms, dim=-2).sum(dim=-2)
         with torch.autocast(device_type=x.device.type, enabled=False):
             x = x.float()
             common_h = F.linear(x, self.common_a)

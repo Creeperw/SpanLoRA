@@ -8,7 +8,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .config import COUNTS, SHAPES, check_data, digest, read, split_rows, validate, write
+from .config import (
+    COUNTS,
+    SHAPES,
+    adapter_tensor_count,
+    check_data,
+    digest,
+    read,
+    split_rows,
+    validate,
+    write,
+)
 from .scoring import score
 
 
@@ -54,7 +64,7 @@ def verify_mount(log, cfg, integrity):
         config_sha256=integrity["config_sha256"],
         layers=layers,
         sites=layers * 3,
-        tensors=layers * 3 * 7,
+        tensors=layers * 3 * adapter_tensor_count(cfg["adapter"]),
         pas_lambda=cfg["evaluation"]["pas_lambda"],
     )
     marker = "TWINBASIS_LOADED "

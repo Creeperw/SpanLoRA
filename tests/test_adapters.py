@@ -113,6 +113,31 @@ class AdapterTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "shape mismatch"):
                 load_adapter(other, directory)
 
+    def test_grouped_basis_round_trip(self):
+        spec = {
+            "alpha": 16,
+            "basis_groups": [0, 0, 1, 1],
+            "branch_ranks_by_target": {"q_proj": [2, 2, 2, 2]},
+            "dropout": 0.05,
+            "pas_lambda": 0.0,
+            "pas_eps": 1e-6,
+            "target_modules": ["q_proj"],
+        }
+        layer = TwinBasisLinear(nn.Linear(10, 6), spec, "q_proj").eval()
+        with torch.no_grad():
+            for basis in layer.basis_B:
+                basis.weight.normal_()
+        x = torch.randn(2, 10)
+        expected = layer(x)
+        self.assertEqual(parameter_report(layer)["trainable"], 4 * 2 * 10 + 2 * 2 * 6 + 4 * 10)
+        with tempfile.TemporaryDirectory() as directory:
+            save_adapter(layer, directory)
+            layer.basis_B[0].weight.zero_()
+            layer.basis_B[1].weight.zero_()
+            load_adapter(layer, directory)
+            torch.testing.assert_close(layer(x), expected)
+            self.assertEqual(len(adapter_state(layer)), 7)
+
 
 if __name__ == "__main__":
     unittest.main()

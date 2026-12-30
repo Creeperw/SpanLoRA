@@ -7,7 +7,7 @@ learn separate input factors and share one output basis. A fourth has its own
 output basis. PAS adjusts the four router logits using the activation energy of
 the current token.
 
-[Adapter implementation](twinbasis/adapters.py) · [Method](docs/method.md) · [Data and reproduction](docs/reproduction.md)
+[Adapter implementation](twinbasis/adapters.py) · [Method](docs/method.md) · [Data and reproduction](docs/reproduction.md) · [Latest ablations](docs/ablations.md) · [FLAN v2 data](docs/flan_v2.md)
 
 ## Experiments
 

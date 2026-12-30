@@ -40,21 +40,63 @@ def digest(path):
 def parameter_count(cfg):
     d, outputs, layers = SHAPES[cfg["model_type"]]
     spec = cfg["adapter"]
-    ranks = spec["common_rank_by_target"]
-    r = spec["private_rank"]
-    return layers * sum(
-        ranks[name] * (d + out) + r * (3 * d + out) + 4 * d for name, out in zip(TARGETS, outputs)
-    )
+    total = 0
+    for name, out in zip(TARGETS, outputs):
+        if "basis_groups" in spec or "branch_ranks_by_target" in spec:
+            ranks = spec["branch_ranks_by_target"][name]
+            groups = spec["basis_groups"]
+            basis = sum(
+                out * next(rank for i, rank in enumerate(ranks) if groups[i] == group)
+                for group in set(groups)
+            )
+            total += sum(ranks) * d + basis + 4 * d
+        else:
+            common = spec["common_rank_by_target"][name]
+            private = spec["private_rank"]
+            total += common * (d + out) + private * (3 * d + out) + 4 * d
+    return layers * total
+
+
+def adapter_tensor_count(spec):
+    """Number of learned tensors saved for one projection."""
+    if "basis_groups" in spec or "branch_ranks_by_target" in spec:
+        return 4 + len(set(spec["basis_groups"])) + 1
+    return 7
 
 
 def validate(cfg):
     spec, train, ev = cfg["adapter"], cfg["training"], cfg["evaluation"]
-    ranks = spec["common_rank_by_target"]
-    if tuple(spec["target_modules"]) != TARGETS or set(ranks) != set(TARGETS):
+    ranks = spec.get("common_rank_by_target", {})
+    grouped = "basis_groups" in spec or "branch_ranks_by_target" in spec
+    if tuple(spec["target_modules"]) != TARGETS:
         raise ValueError("The experiment requires all three Q/K/V projections")
+    if grouped:
+        groups = spec.get("basis_groups")
+        branch_ranks = spec.get("branch_ranks_by_target", {})
+        if not isinstance(groups, list) or len(groups) != 4:
+            raise ValueError("basis_groups must contain four branch group IDs")
+        if set(branch_ranks) != set(TARGETS) or any(
+            not isinstance(branch_ranks[target], list) or len(branch_ranks[target]) != 4
+            for target in TARGETS
+        ):
+            raise ValueError("Each target requires four branch ranks")
+        if any(type(group) is not int or group < 0 for group in groups):
+            raise ValueError("basis group IDs must be nonnegative integers")
+        if set(groups) != set(range(max(groups) + 1)):
+            raise ValueError("basis group IDs must be contiguous from zero")
+        for target in TARGETS:
+            values = branch_ranks[target]
+            if any(type(rank) is not int or rank < 1 for rank in values):
+                raise ValueError("Branch ranks must be positive integers")
+            if any(len({values[i] for i, group in enumerate(groups) if group == g}) != 1 for g in set(groups)):
+                raise ValueError("Branches sharing a basis must have the same rank")
+    elif set(ranks) != set(TARGETS):
+        raise ValueError("Missing independent rank for a target module")
     sizes = [
-        *ranks.values(),
-        spec["private_rank"],
+        *(rank for target in TARGETS for rank in (
+            spec["branch_ranks_by_target"][target] if grouped else [ranks[target]]
+        )),
+        *( [] if grouped else [spec["private_rank"]] ),
         train["epochs"],
         train["micro_batch_size"],
         train["gradient_accumulation_steps"],
@@ -126,10 +168,18 @@ def main():
     for path in cli.parse_args().configs:
         cfg = validate(read(path))
         spec = cfg["adapter"]
-        scales = [spec["alpha"] / spec["common_rank_by_target"][t] for t in TARGETS]
+        if "basis_groups" in spec or "branch_ranks_by_target" in spec:
+            scales = [
+                [spec["alpha"] / rank for rank in spec["branch_ranks_by_target"][target]]
+                for target in TARGETS
+            ]
+            shared = "grouped"
+        else:
+            scales = [spec["alpha"] / spec["common_rank_by_target"][t] for t in TARGETS]
+            shared = spec["alpha"] / spec["private_rank"]
         print(
             f"{path.name} | {parameter_count(cfg):,} parameters | Q/K/V {scales} "
-            f"| shared {spec['alpha'] / spec['private_rank']} "
+            f"| shared {shared} "
             f"| PAS train {spec['pas_lambda']} eval {cfg['evaluation']['pas_lambda']}"
         )
 

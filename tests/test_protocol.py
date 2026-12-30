@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from twinbasis import run
-from twinbasis.config import digest, parameter_count, read, validate, write
+from twinbasis.config import adapter_tensor_count, digest, parameter_count, read, validate, write
 from twinbasis.evaluate import verify_seeds
 
 CONFIGS = Path(__file__).resolve().parents[1] / "configs"
@@ -33,6 +33,23 @@ def test_recipes(name, count, train_pas):
     cfg["adapter"]["private_rank"] += 1
     with pytest.raises(ValueError):
         validate(cfg)
+
+
+@pytest.mark.parametrize(
+    "name,count,tensors",
+    [
+        ("llama3b_rank16_core_3plus1_no_pas", 5677056, 7),
+        ("llama3b_rank16_core_shared_pas", 5734400, 6),
+        ("llama3b_rank16_core_shared_no_pas", 5734400, 6),
+        ("qwen15b_rank16_shared4_pas_on", 2809856, 6),
+        ("qwen15b_rank16_shared4_pas_off", 2809856, 6),
+    ],
+)
+def test_grouped_ablation_recipes(name, count, tensors):
+    path = CONFIGS / "ablations" / f"{name}.json"
+    cfg = validate(read(path))
+    assert parameter_count(cfg) == count
+    assert adapter_tensor_count(cfg["adapter"]) == tensors
 
 
 @pytest.mark.parametrize("seed", [65, 121])

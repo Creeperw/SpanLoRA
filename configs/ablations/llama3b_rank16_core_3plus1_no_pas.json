@@ -1,0 +1,40 @@
+{
+  "model_id": "meta-llama/Llama-3.2-3B-Instruct",
+  "model_type": "llama",
+  "budget_rank": 16,
+  "expected_trainable_parameters": 5677056,
+  "adapter": {
+    "target_modules": ["q_proj", "k_proj", "v_proj"],
+    "basis_groups": [0, 1, 1, 1],
+    "branch_ranks_by_target": {
+      "q_proj": [7, 3, 3, 3],
+      "k_proj": [3, 3, 3, 3],
+      "v_proj": [3, 3, 3, 3]
+    },
+    "alpha": 32,
+    "dropout": 0.05,
+    "pas_lambda": 0.0,
+    "pas_eps": 0.000001
+  },
+  "training": {
+    "epochs": 3,
+    "micro_batch_size": 8,
+    "gradient_accumulation_steps": 8,
+    "max_sequence_length": 1536,
+    "loss_chunk_tokens": 1024,
+    "learning_rate": 0.0003,
+    "weight_decay": 0,
+    "adam_betas": [0.9, 0.999],
+    "adam_epsilon": 1e-8,
+    "warmup_ratio": 0.03,
+    "max_grad_norm": 1,
+    "neftune_noise_alpha": 2
+  },
+  "evaluation": {
+    "seed": 42,
+    "pas_lambda": 0.0,
+    "max_new_tokens": 2048,
+    "max_num_seqs": 128,
+    "eos_token_ids": [128001, 128008, 128009]
+  }
+}

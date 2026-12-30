@@ -44,10 +44,16 @@ class TwinBasisLinear(nn.Module):
         super().__init__()
         if not isinstance(base, nn.Linear):
             raise TypeError("TwinBasis requires an unquantized nn.Linear")
-        self.common_rank = spec["common_rank_by_target"][target]
-        self.private_rank = spec["private_rank"]
-        if any(type(r) is not int or r <= 0 for r in (self.common_rank, self.private_rank)):
-            raise ValueError("Both branch ranks must be positive integers")
+        self.base = base
+        self.basis_groups = spec.get("basis_groups")
+        self.branch_ranks = spec.get("branch_ranks_by_target", {}).get(target)
+        if self.basis_groups is not None or self.branch_ranks is not None:
+            self._init_grouped(base, spec, target)
+            return
+
+        self._init_legacy(base, spec, target)
+
+    def _validate_common(self, spec):
         alpha = float(spec["alpha"])
         self.pas_lambda = float(spec["pas_lambda"])
         self.pas_eps = float(spec.get("pas_eps", 1e-6))
@@ -57,11 +63,18 @@ class TwinBasisLinear(nn.Module):
             raise ValueError("pas_lambda must be finite and nonnegative")
         if not math.isfinite(self.pas_eps) or self.pas_eps <= 0:
             raise ValueError("pas_eps must be finite and positive")
-
-        self.common_scale = alpha / self.common_rank
-        self.private_scale = alpha / self.private_rank
+        self.alpha = alpha
         self.dropout = nn.Dropout(float(spec["dropout"]))
-        self.base = base.requires_grad_(False)
+        self.base.requires_grad_(False)
+
+    def _init_legacy(self, base: nn.Linear, spec: dict, target: str):
+        self.common_rank = spec["common_rank_by_target"][target]
+        self.private_rank = spec["private_rank"]
+        if any(type(r) is not int or r <= 0 for r in (self.common_rank, self.private_rank)):
+            raise ValueError("Both branch ranks must be positive integers")
+        self._validate_common(spec)
+        self.common_scale = self.alpha / self.common_rank
+        self.private_scale = self.alpha / self.private_rank
         options = {"device": base.weight.device, "dtype": torch.float32, "bias": False}
         self.common_A = nn.Linear(base.in_features, self.common_rank, **options)
         self.common_B = nn.Linear(self.common_rank, base.out_features, **options)
@@ -80,6 +93,46 @@ class TwinBasisLinear(nn.Module):
         nn.init.zeros_(self.private_B.weight)
         self.train(base.training)
 
+    def _init_grouped(self, base: nn.Linear, spec: dict, target: str):
+        groups = spec.get("basis_groups")
+        ranks = spec.get("branch_ranks_by_target", {}).get(target)
+        if not isinstance(groups, list) or len(groups) != 4:
+            raise ValueError("basis_groups must contain four branch group IDs")
+        if not isinstance(ranks, list) or len(ranks) != 4:
+            raise ValueError("branch_ranks_by_target entries must contain four ranks")
+        if any(type(group) is not int or group < 0 for group in groups):
+            raise ValueError("basis group IDs must be nonnegative integers")
+        if set(groups) != set(range(max(groups) + 1)):
+            raise ValueError("basis group IDs must be contiguous from zero")
+        if any(type(rank) is not int or rank <= 0 for rank in ranks):
+            raise ValueError("branch ranks must be positive integers")
+        if any(len({ranks[i] for i, group in enumerate(groups) if group == g}) != 1 for g in set(groups)):
+            raise ValueError("Branches sharing a basis must have the same rank")
+        self._validate_common(spec)
+        self.base = base
+        self.branch_ranks = tuple(ranks)
+        self.basis_groups = tuple(groups)
+        self.scales = tuple(self.alpha / rank for rank in ranks)
+        options = {"device": base.weight.device, "dtype": torch.float32, "bias": False}
+        self.branch_A = nn.ModuleList(
+            nn.Linear(base.in_features, rank, **options) for rank in self.branch_ranks
+        )
+        self.basis_B = nn.ModuleList(
+            nn.Linear(
+                next(rank for i, rank in enumerate(self.branch_ranks) if self.basis_groups[i] == group),
+                base.out_features,
+                **options,
+            )
+            for group in range(max(self.basis_groups) + 1)
+        )
+        self.lora_route = nn.Linear(base.in_features, 4, **options)
+        nn.init.kaiming_uniform_(self.lora_route.weight, a=math.sqrt(5))
+        for a in self.branch_A:
+            nn.init.kaiming_uniform_(a.weight, a=math.sqrt(5))
+        for b in self.basis_B:
+            nn.init.zeros_(b.weight)
+        self.train(base.training)
+
     @property
     def weight(self):
         return self.base.weight
@@ -89,6 +142,8 @@ class TwinBasisLinear(nn.Module):
         return self.base.bias
 
     def forward(self, x: Tensor) -> Tensor:
+        if hasattr(self, "branch_A"):
+            return self._forward_grouped(x)
         output = self.base(x)
         with torch.autocast(device_type=x.device.type, enabled=False):
             x = x.float()
@@ -111,6 +166,24 @@ class TwinBasisLinear(nn.Module):
             delta = weights[..., :1] * common + private
             return (output.float() + delta).to(output.dtype)
 
+    def _forward_grouped(self, x: Tensor) -> Tensor:
+        output = self.base(x)
+        with torch.autocast(device_type=x.device.type, enabled=False):
+            x = x.float()
+            activations = [a(x) for a in self.branch_A]
+            logits = self.lora_route(x)
+            if self.pas_lambda:
+                logits = pas_logits(logits, activations, self.pas_lambda, self.pas_eps)
+            weights = logits.softmax(dim=-1)
+            terms = []
+            for branch, activation in enumerate(activations):
+                # Recompute after dropout so PAS measures the pre-dropout activation.
+                hidden = self.branch_A[branch](self.dropout(x))
+                term = self.basis_B[self.basis_groups[branch]](hidden) * self.scales[branch]
+                terms.append(weights[..., branch : branch + 1] * term)
+            delta = sum(terms)
+            return (output.float() + delta).to(output.dtype)
+
 
 def inject_adapters(model: nn.Module, spec: dict) -> list[str]:
     """Freeze the backbone and wrap every matching linear layer in place."""
@@ -123,7 +196,12 @@ def inject_adapters(model: nn.Module, spec: dict) -> list[str]:
         raise ValueError(f"Expected nonempty, present target modules. Missing: {missing}")
     if any(not isinstance(layer, nn.Linear) for _, layer in candidates):
         raise TypeError("All targets must be unwrapped nn.Linear modules")
-    if targets - set(spec["common_rank_by_target"]):
+    if "basis_groups" in spec or "branch_ranks_by_target" in spec:
+        if "basis_groups" not in spec or "branch_ranks_by_target" not in spec:
+            raise ValueError("Grouped adapters require basis_groups and branch_ranks_by_target")
+        if targets - set(spec["branch_ranks_by_target"]):
+            raise ValueError("Missing branch ranks for a target module")
+    elif targets - set(spec["common_rank_by_target"]):
         raise ValueError("Missing independent rank for a target module")
     model.requires_grad_(False)
     for name, layer in candidates:
