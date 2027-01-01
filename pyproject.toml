@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "twinbasis-lora"
+name = "spanlora"
 version = "0.2.0"
-description = "TwinBasis-LoRA with activation-based routing for multi-task fine-tuning"
+description = "SpanLoRA with activation-based routing for multi-task fine-tuning"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -22,6 +22,7 @@ test = ["pytest>=7"]
 vllm = ["vllm==0.22.0", "ninja"]
 
 [project.entry-points."vllm.general_plugins"]
+spanlora = "twinbasis.inference:register"
 twinbasis = "twinbasis.inference:register"
 
 [tool.setuptools]

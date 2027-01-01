@@ -44,7 +44,7 @@ def vllm_generate(cfg, rows, tokenizer, checkpoint, integrity):
     seqs = settings["max_num_seqs"]
     stop_ids = settings["eos_token_ids"]
     model = cfg["model_id"]
-    architecture = {"qwen2": "TwinBasisQwen2ForCausalLM", "llama": "TwinBasisLlamaForCausalLM"}[
+    architecture = {"qwen2": "SpanLoRAQwen2ForCausalLM", "llama": "SpanLoRALlamaForCausalLM"}[
         cfg["model_type"]
     ]
     torch.backends.cuda.matmul.allow_tf32 = False
@@ -68,8 +68,8 @@ def vllm_generate(cfg, rows, tokenizer, checkpoint, integrity):
         disable_log_stats=True,
         hf_overrides={
             "architectures": [architecture],
-            "twinbasis_checkpoint": str(checkpoint),
-            "twinbasis_sha256": integrity["adapter_sha256"],
+            "spanlora_checkpoint": str(checkpoint),
+            "spanlora_sha256": integrity["adapter_sha256"],
         },
         compilation_config={
             "mode": 0,

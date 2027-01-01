@@ -85,7 +85,8 @@ The training seed controls initialization and data shuffling. The generation
 engine and sampler use seed 42 for all runs. Validation and test use greedy
 decoding with up to 2,048 new tokens. Each vLLM worker checks the adapter
 weights and reads the evaluation PAS coefficient. If the environment sets
-`VLLM_PLUGINS`, include `twinbasis` in the list. The vLLM integration uses
+`VLLM_PLUGINS`, include `spanlora` in the list. The legacy `twinbasis` plugin
+name is also accepted for existing installations. The vLLM integration uses
 single-device execution, unquantized Q/K/V projections and reference
 RMSNorm, rotary embedding and SiLU operations.
 

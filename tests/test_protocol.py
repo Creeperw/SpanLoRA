@@ -17,7 +17,7 @@ CONFIGS = Path(__file__).resolve().parents[1] / "configs"
     "name,count,train_pas",
     [
         ("qwen15b_rank8", 1247232, 0.15),
-        ("qwen15b_rank16", 2752512, 0.10),
+        ("qwen15b_rank16", 2752512, 0.15),
         ("llama3b_rank8", 2580480, 0.15),
         ("llama3b_rank16", 5677056, 0.15),
     ],
@@ -26,7 +26,7 @@ def test_recipes(name, count, train_pas):
     cfg = validate(read(CONFIGS / f"{name}.json"))
     assert parameter_count(cfg) == count
     assert cfg["adapter"]["pas_lambda"] == train_pas
-    assert cfg["evaluation"]["pas_lambda"] == 0.10
+    assert cfg["evaluation"]["pas_lambda"] == 0.15
     assert (
         cfg["training"]["micro_batch_size"] == cfg["training"]["gradient_accumulation_steps"] == 8
     )
@@ -113,9 +113,9 @@ def test_selection_and_cached_predictions(tmp_path, monkeypatch):
             layers=28,
             sites=84,
             tensors=588,
-            pas_lambda=0.1,
+            pas_lambda=0.15,
         )
-        print("TWINBASIS_LOADED " + json.dumps(report), file=kwargs["stdout"])
+        print("SPANLORA_LOADED " + json.dumps(report), file=kwargs["stdout"])
 
     monkeypatch.setattr(run.subprocess, "run", fake_generate)
     monkeypatch.setattr(run, "check_data", lambda *args: None)

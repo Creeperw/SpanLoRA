@@ -14,7 +14,7 @@
     },
     "alpha": 32,
     "dropout": 0.05,
-    "pas_lambda": 0.1,
+    "pas_lambda": 0.15,
     "pas_eps": 0.000001
   },
   "training": {
@@ -33,7 +33,7 @@
   },
   "evaluation": {
     "seed": 42,
-    "pas_lambda": 0.1,
+    "pas_lambda": 0.15,
     "max_new_tokens": 2048,
     "max_num_seqs": 128,
     "eos_token_ids": [151645, 151643]

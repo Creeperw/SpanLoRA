@@ -15,7 +15,7 @@ from transformers import (
     get_cosine_schedule_with_warmup,
 )
 
-from twinbasis.adapters import TwinBasisLinear, inject_adapters, load_adapter, save_adapter
+from twinbasis.adapters import SpanLoRALinear, inject_adapters, load_adapter, save_adapter
 from twinbasis.config import read
 from twinbasis.train import activate_training_noise, deactivate_training_noise, train_epoch
 
@@ -93,7 +93,7 @@ def test_train_and_generate(recipe, config_cls, model_cls, tmp_path):
     inject_adapters(fresh, dict(cfg["adapter"], pas_lambda=strength))
     load_adapter(fresh, tmp_path)
     for layer in model.modules():
-        if isinstance(layer, TwinBasisLinear):
+        if isinstance(layer, SpanLoRALinear):
             layer.pas_lambda = strength
     prompt = torch.tensor([[1, 5]])
     with torch.no_grad():

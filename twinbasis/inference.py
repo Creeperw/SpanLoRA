@@ -18,7 +18,13 @@ def register():
         return
     from vllm import ModelRegistry
 
-    for name in ("TwinBasisQwen2ForCausalLM", "TwinBasisLlamaForCausalLM"):
+    for name in (
+        "SpanLoRAQwen2ForCausalLM",
+        "SpanLoRALlamaForCausalLM",
+        # Compatibility aliases for existing vLLM model configs.
+        "TwinBasisQwen2ForCausalLM",
+        "TwinBasisLlamaForCausalLM",
+    ):
         ModelRegistry.register_model(name, f"twinbasis.vllm_model:{name}")
     _registered = True
 

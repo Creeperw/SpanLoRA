@@ -1,4 +1,4 @@
-"""TwinBasis-LoRA with PAS routing based on each token's branch activations."""
+"""SpanLoRA with PAS routing based on each token's branch activations."""
 
 import math
 from pathlib import Path
@@ -32,7 +32,7 @@ def pas_logits(
     return logits + correction
 
 
-class TwinBasisLinear(nn.Module):
+class SpanLoRALinear(nn.Module):
     """Adapt one projection with two output bases and four input factors.
 
     Branch 0 (common_A, common_B) has its own output basis. Branches 1-3
@@ -43,7 +43,7 @@ class TwinBasisLinear(nn.Module):
     def __init__(self, base: nn.Linear, spec: dict, target: str):
         super().__init__()
         if not isinstance(base, nn.Linear):
-            raise TypeError("TwinBasis requires an unquantized nn.Linear")
+            raise TypeError("SpanLoRA requires an unquantized nn.Linear")
         self.base = base
         self.basis_groups = spec.get("basis_groups")
         self.branch_ranks = spec.get("branch_ranks_by_target", {}).get(target)
@@ -170,13 +170,16 @@ class TwinBasisLinear(nn.Module):
         output = self.base(x)
         with torch.autocast(device_type=x.device.type, enabled=False):
             x = x.float()
-            activations = [a(x) for a in self.branch_A]
             logits = self.lora_route(x)
             if self.pas_lambda:
+                # PAS reads pre-dropout activation energy and never backpropagates
+                # through these diagnostic activations.
+                with torch.no_grad():
+                    activations = [a(x) for a in self.branch_A]
                 logits = pas_logits(logits, activations, self.pas_lambda, self.pas_eps)
             weights = logits.softmax(dim=-1)
             terms = []
-            for branch, activation in enumerate(activations):
+            for branch in range(4):
                 # Recompute after dropout so PAS measures the pre-dropout activation.
                 hidden = self.branch_A[branch](self.dropout(x))
                 term = self.basis_B[self.basis_groups[branch]](hidden) * self.scales[branch]
@@ -207,19 +210,19 @@ def inject_adapters(model: nn.Module, spec: dict) -> list[str]:
     for name, layer in candidates:
         parent_name, _, leaf = name.rpartition(".")
         parent = model.get_submodule(parent_name) if parent_name else model
-        setattr(parent, leaf, TwinBasisLinear(layer, spec, leaf))
+        setattr(parent, leaf, SpanLoRALinear(layer, spec, leaf))
     return [name for name, _ in candidates]
 
 
 def _adapter_parameters(model: nn.Module) -> dict[str, nn.Parameter]:
     params = {}
     for prefix, layer in model.named_modules():
-        if isinstance(layer, TwinBasisLinear):
+        if isinstance(layer, SpanLoRALinear):
             for name, parameter in layer.named_parameters():
                 if not name.startswith("base."):
                     params[f"{prefix}.{name}" if prefix else name] = parameter
     if not params:
-        raise ValueError("No TwinBasis layers found")
+        raise ValueError("No SpanLoRA layers found")
     return params
 
 
@@ -256,5 +259,9 @@ def parameter_report(model: nn.Module) -> dict[str, int]:
     return {
         "total": sum(p.numel() for p in model.parameters()),
         "trainable": sum(p.numel() for p in model.parameters() if p.requires_grad),
-        "adapted_modules": sum(isinstance(m, TwinBasisLinear) for m in model.modules()),
+        "adapted_modules": sum(isinstance(m, SpanLoRALinear) for m in model.modules()),
     }
+
+
+# Backward-compatible import name for existing checkpoints and downstream code.
+TwinBasisLinear = SpanLoRALinear

@@ -30,7 +30,7 @@ def check_backend(backend):
     if backend == "vllm":
         from .inference import register
         from vllm import LLM, SamplingParams  # noqa: F401
-        from .vllm_model import TwinBasisLlamaForCausalLM, TwinBasisQwen2ForCausalLM  # noqa: F401
+        from .vllm_model import SpanLoRALlamaForCausalLM, SpanLoRAQwen2ForCausalLM  # noqa: F401
 
         register()
         if not shutil.which("ninja"):
@@ -67,11 +67,13 @@ def verify_mount(log, cfg, integrity):
         tensors=layers * 3 * adapter_tensor_count(cfg["adapter"]),
         pas_lambda=cfg["evaluation"]["pas_lambda"],
     )
-    marker = "TWINBASIS_LOADED "
+    markers = ("SPANLORA_LOADED ", "TWINBASIS_LOADED ")
     with log.open(encoding="utf-8", errors="replace") as stream:
-        reports = [
-            json.JSONDecoder().raw_decode(s.split(marker, 1)[1])[0] for s in stream if marker in s
-        ]
+        reports = []
+        for line in stream:
+            marker = next((value for value in markers if value in line), None)
+            if marker is not None:
+                reports.append(json.JSONDecoder().raw_decode(line.split(marker, 1)[1])[0])
     if reports != [expected]:
         raise ValueError(f"Unverified worker adapter. Check {log}")
 

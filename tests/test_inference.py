@@ -8,7 +8,7 @@ import torch
 from torch import nn
 
 from twinbasis import inference
-from twinbasis.adapters import TwinBasisLinear, adapter_state
+from twinbasis.adapters import SpanLoRALinear, adapter_state
 from twinbasis.config import TARGETS
 from twinbasis.inference import (
     AdaptedQKV,
@@ -31,7 +31,7 @@ class InferenceTests(unittest.TestCase):
             "common_rank_by_target": dict(zip(TARGETS, (7, 3, 3))),
             "private_rank": 3,
             "alpha": 32,
-            "pas_lambda": 0.1,
+            "pas_lambda": 0.15,
             "dropout": 0.05,
             "target_modules": list(TARGETS),
         }
@@ -43,7 +43,7 @@ class InferenceTests(unittest.TestCase):
             with self.subTest(bias=bias):
                 layers = nn.ModuleDict()
                 for name, size in zip(TARGETS, sizes):
-                    layer = TwinBasisLinear(nn.Linear(16, size, bias=bias), self.spec, name)
+                    layer = SpanLoRALinear(nn.Linear(16, size, bias=bias), self.spec, name)
                     layer.common_B.weight.normal_()
                     layer.private_B.weight.normal_()
                     layers[name] = layer.eval()
@@ -72,7 +72,7 @@ class InferenceTests(unittest.TestCase):
                 self.assertTrue(all(b.dtype == torch.float32 for b in module.buffers()))
 
     def test_malformed_checkpoint(self):
-        layer = TwinBasisLinear(nn.Linear(16, 16), self.spec, "q_proj")
+        layer = SpanLoRALinear(nn.Linear(16, 16), self.spec, "q_proj")
         state = adapter_state(nn.ModuleDict({"q_proj": layer}))
         with self.assertRaisesRegex(ValueError, "shape mismatch"):
             InferenceAdapter(self.spec, state, "q_proj", "cpu", 16, 4)
@@ -104,9 +104,14 @@ class InferenceTests(unittest.TestCase):
             inference.register()
             inference.register()
         register = vllm.ModelRegistry.register_model
-        self.assertEqual(register.call_count, 2)
-        for arch in ("TwinBasisQwen2ForCausalLM", "TwinBasisLlamaForCausalLM"):
+        for arch in (
+            "SpanLoRAQwen2ForCausalLM",
+            "SpanLoRALlamaForCausalLM",
+            "TwinBasisQwen2ForCausalLM",
+            "TwinBasisLlamaForCausalLM",
+        ):
             register.assert_any_call(arch, f"twinbasis.vllm_model:{arch}")
+        self.assertEqual(register.call_count, 4)
 
 
 if __name__ == "__main__":

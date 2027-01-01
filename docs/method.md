@@ -1,4 +1,4 @@
-# TwinBasis and PAS
+# SpanLoRA and PAS
 
 For one frozen projection $W$ with input width $d$ and output width $m$,
 the four input factors are $A_0,\ldots,A_3$. Branch 0 learns $B_c$ of

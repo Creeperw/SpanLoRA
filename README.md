@@ -1,11 +1,14 @@
-# TwinBasis-LoRA
+# SpanLoRA
 
-This repository contains the current TwinBasis-LoRA implementation and its PAS
+This repository contains the current SpanLoRA implementation and its PAS
 router. It does not include historical baseline or ablation implementations.
-TwinBasis-LoRA routes each token through four low-rank branches. Three branches
+SpanLoRA routes each token through four low-rank branches. Three branches
 learn separate input factors and share one output basis. A fourth has its own
 output basis. PAS adjusts the four router logits using the activation energy of
 the current token.
+
+The Python import path remains `twinbasis` so existing checkpoints and scripts
+continue to work. New vLLM architecture names and logs use `SpanLoRA`.
 
 [Adapter implementation](twinbasis/adapters.py) · [Method](docs/method.md) · [Data and reproduction](docs/reproduction.md) · [Latest ablations](docs/ablations.md) · [FLAN v2 data](docs/flan_v2.md)
 
@@ -17,10 +20,10 @@ below specify the actual branch ranks.
 
 | Recipe | Independent Q/K/V | Shared width | Train / eval PAS | Trainable parameters |
 | --- | --- | --- | --- | ---: |
-| [Qwen2.5-1.5B-Instruct, rank 8](configs/qwen15b_rank8.json) | 1 / 2 / 2 | 1 | 0.15 / 0.10 | 1,247,232 |
-| [Qwen2.5-1.5B-Instruct, rank 16](configs/qwen15b_rank16.json) | 7 / 3 / 3 | 3 | 0.10 / 0.10 | 2,752,512 |
-| [Llama-3.2-3B-Instruct, rank 8](configs/llama3b_rank8.json) | 1 / 2 / 2 | 1 | 0.15 / 0.10 | 2,580,480 |
-| [Llama-3.2-3B-Instruct, rank 16](configs/llama3b_rank16.json) | 7 / 3 / 3 | 3 | 0.15 / 0.10 | 5,677,056 |
+| [Qwen2.5-1.5B-Instruct, rank 8](configs/qwen15b_rank8.json) | 1 / 2 / 2 | 1 | 0.15 / 0.15 | 1,247,232 |
+| [Qwen2.5-1.5B-Instruct, rank 16](configs/qwen15b_rank16.json) | 7 / 3 / 3 | 3 | 0.15 / 0.15 | 2,752,512 |
+| [Llama-3.2-3B-Instruct, rank 8](configs/llama3b_rank8.json) | 1 / 2 / 2 | 1 | 0.15 / 0.15 | 2,580,480 |
+| [Llama-3.2-3B-Instruct, rank 16](configs/llama3b_rank16.json) | 7 / 3 / 3 | 3 | 0.15 / 0.15 | 5,677,056 |
 
 ## Quick start
 

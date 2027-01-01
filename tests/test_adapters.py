@@ -1,4 +1,4 @@
-"""CPU checks for TwinBasis. No pretrained weights are needed."""
+"""CPU checks for SpanLoRA. No pretrained weights are needed."""
 
 import tempfile
 import unittest
@@ -7,7 +7,7 @@ import torch
 from torch import nn
 
 from twinbasis.adapters import (
-    TwinBasisLinear,
+    SpanLoRALinear,
     adapter_state,
     inject_adapters,
     load_adapter,
@@ -70,7 +70,7 @@ class AdapterTests(unittest.TestCase):
         self.assertTrue(torch.equal(logits.grad, torch.ones_like(logits)))
 
     def test_forward_matches_four_explicit_branches(self):
-        layer = TwinBasisLinear(nn.Linear(10, 6), self.spec, "q_proj").eval()
+        layer = SpanLoRALinear(nn.Linear(10, 6), self.spec, "q_proj").eval()
         with torch.no_grad():
             layer.common_B.weight.normal_()
             layer.private_B.weight.normal_()
@@ -95,7 +95,7 @@ class AdapterTests(unittest.TestCase):
                 self.assertTrue(torch.isfinite(p.grad).all())
 
     def test_adapter_round_trip_and_incompatible_rank(self):
-        layer = TwinBasisLinear(nn.Linear(10, 6), self.spec, "q_proj").eval()
+        layer = SpanLoRALinear(nn.Linear(10, 6), self.spec, "q_proj").eval()
         with torch.no_grad():
             layer.common_B.weight.normal_()
             layer.private_B.weight.normal_()
@@ -109,7 +109,7 @@ class AdapterTests(unittest.TestCase):
             load_adapter(layer, directory)
             self.assertTrue(torch.equal(layer(x), expected))
             self.assertEqual(len(adapter_state(layer)), 7)
-            other = TwinBasisLinear(nn.Linear(10, 6), self.spec, "v_proj")
+            other = SpanLoRALinear(nn.Linear(10, 6), self.spec, "v_proj")
             with self.assertRaisesRegex(ValueError, "shape mismatch"):
                 load_adapter(other, directory)
 
@@ -123,7 +123,7 @@ class AdapterTests(unittest.TestCase):
             "pas_eps": 1e-6,
             "target_modules": ["q_proj"],
         }
-        layer = TwinBasisLinear(nn.Linear(10, 6), spec, "q_proj").eval()
+        layer = SpanLoRALinear(nn.Linear(10, 6), spec, "q_proj").eval()
         with torch.no_grad():
             for basis in layer.basis_B:
                 basis.weight.normal_()
@@ -132,8 +132,9 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(parameter_report(layer)["trainable"], 4 * 2 * 10 + 2 * 2 * 6 + 4 * 10)
         with tempfile.TemporaryDirectory() as directory:
             save_adapter(layer, directory)
-            layer.basis_B[0].weight.zero_()
-            layer.basis_B[1].weight.zero_()
+            with torch.no_grad():
+                layer.basis_B[0].weight.zero_()
+                layer.basis_B[1].weight.zero_()
             load_adapter(layer, directory)
             torch.testing.assert_close(layer(x), expected)
             self.assertEqual(len(adapter_state(layer)), 7)

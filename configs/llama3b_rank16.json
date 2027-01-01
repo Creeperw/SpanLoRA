@@ -39,7 +39,7 @@
   },
   "evaluation": {
     "seed": 42,
-    "pas_lambda": 0.1,
+    "pas_lambda": 0.15,
     "max_new_tokens": 2048,
     "max_num_seqs": 128,
     "eos_token_ids": [

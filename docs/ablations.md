@@ -5,15 +5,15 @@ baseline implementations and pre-simplification branches are intentionally exclu
 
 ## PAS pairing
 
-The PAS ablation uses the Qwen2.5-1.5B rank-16 TwinBasis recipe and changes
+The PAS ablation uses the Qwen2.5-1.5B rank-16 SpanLoRA recipe and changes
 only the PAS coefficient. The backbone, Q/K/V targets, branch ranks, scaling,
 optimizer, batch schedule, dropout, NEFTune noise, sequence limits, data split,
 training seeds and checkpoint selection are unchanged.
 
 | Recipe | Training PAS | Evaluation PAS | Config |
 | --- | ---: | ---: | --- |
-| TwinBasis + PAS | 0.10 | 0.10 | [`qwen15b_rank16.json`](../configs/qwen15b_rank16.json) |
-| TwinBasis without PAS | 0.00 | 0.00 | [`qwen15b_rank16_twinbasis_pas_off.json`](../configs/qwen15b_rank16_twinbasis_pas_off.json) |
+| SpanLoRA + PAS | 0.15 | 0.15 | [`qwen15b_rank16.json`](../configs/qwen15b_rank16.json) |
+| SpanLoRA without PAS | 0.00 | 0.00 | [`qwen15b_rank16_twinbasis_pas_off.json`](../configs/qwen15b_rank16_twinbasis_pas_off.json) |
 
 Run either condition over the five prespecified training seeds with
 [`run_ablation_seeds.sh`](../scripts/run_ablation_seeds.sh).
@@ -37,8 +37,8 @@ coefficient.
 
 | Recipe | Basis groups | Branch ranks for Q/K/V | Train / eval PAS | Parameters |
 | --- | --- | --- | --- | ---: |
-| Four-way shared | 0+0+0+0 | 4+4+4+4 | 0.10 / 0.10 or 0 / 0 | 2,809,856 |
-| TwinBasis (3+1) | 0+1+1+1 | 7+3+3+3 / 3+3+3+3 / 3+3+3+3 | 0.10 / 0.10 | 2,752,512 |
+| Four-way shared | 0+0+0+0 | 4+4+4+4 | 0.15 / 0.15 or 0 / 0 | 2,809,856 |
+| SpanLoRA (3+1) | 0+1+1+1 | 7+3+3+3 / 3+3+3+3 / 3+3+3+3 | 0.15 / 0.15 | 2,752,512 |
 
 The fully shared recipes are [`qwen15b_rank16_shared4_pas_on.json`](../configs/ablations/qwen15b_rank16_shared4_pas_on.json)
 and [`qwen15b_rank16_shared4_pas_off.json`](../configs/ablations/qwen15b_rank16_shared4_pas_off.json).
@@ -54,7 +54,7 @@ recipe. The grouped adapter format makes the output-basis allocation explicit.
 | Recipe | Basis groups | Q/K/V branch ranks | Train / eval PAS | Parameters |
 | --- | --- | --- | --- | ---: |
 | 3+1, PAS off | 0+1+1+1 | 7+3+3+3 / 3+3+3+3 / 3+3+3+3 | 0 / 0 | 5,677,056 |
-| Four-way shared, PAS on | 0+0+0+0 | 4+4+4+4 for Q/K/V | 0.15 / 0.10 | 5,734,400 |
+| Four-way shared, PAS on | 0+0+0+0 | 4+4+4+4 for Q/K/V | 0.15 / 0.15 | 5,734,400 |
 | Four-way shared, PAS off | 0+0+0+0 | 4+4+4+4 for Q/K/V | 0 / 0 | 5,734,400 |
 
 The corresponding recipes are in [`configs/ablations`](../configs/ablations).

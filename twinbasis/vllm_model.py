@@ -1,4 +1,4 @@
-"""Single-device, unquantized vLLM workers for the Qwen2 and Llama backbones."""
+"""Single-device, unquantized SpanLoRA vLLM workers."""
 
 import hashlib
 import json
@@ -19,18 +19,24 @@ from .inference import (
 )
 
 
-class _TwinBasisWorker:
+class _SpanLoRAWorker:
     def __init__(self, *, vllm_config, prefix=""):
         parallel = vllm_config.parallel_config
         if parallel.tensor_parallel_size != 1 or parallel.pipeline_parallel_size != 1:
-            raise ValueError("TwinBasis requires a single vLLM device")
+            raise ValueError("SpanLoRA requires a single vLLM device")
         if vllm_config.quant_config is not None:
-            raise ValueError("TwinBasis requires an unquantized backbone")
+            raise ValueError("SpanLoRA requires an unquantized backbone")
         super().__init__(vllm_config=vllm_config, prefix=prefix)
         if self.config.model_type != self.backbone_type:
             raise ValueError("The vLLM worker and model type do not match")
-        self.checkpoint = Path(self.config.twinbasis_checkpoint)
-        self.expected_hash = self.config.twinbasis_sha256
+        checkpoint = getattr(self.config, "spanlora_checkpoint", None)
+        if checkpoint is None:
+            checkpoint = self.config.twinbasis_checkpoint
+        expected_hash = getattr(self.config, "spanlora_sha256", None)
+        if expected_hash is None:
+            expected_hash = self.config.twinbasis_sha256
+        self.checkpoint = Path(checkpoint)
+        self.expected_hash = expected_hash
         self.max_length = vllm_config.model_config.max_model_len
 
     def _reference_rotary(self):
@@ -112,13 +118,18 @@ class _TwinBasisWorker:
             "tensors": len(consumed),
             "pas_lambda": runtime_pas.pop(),
         }
-        print("TWINBASIS_LOADED " + json.dumps(report, sort_keys=True), flush=True)
+        print("SPANLORA_LOADED " + json.dumps(report, sort_keys=True), flush=True)
         return {name.replace(".qkv_proj.", ".qkv_proj.base.") for name in loaded}
 
 
-class TwinBasisQwen2ForCausalLM(_TwinBasisWorker, Qwen2ForCausalLM):
+class SpanLoRAQwen2ForCausalLM(_SpanLoRAWorker, Qwen2ForCausalLM):
     backbone_type = "qwen2"
 
 
-class TwinBasisLlamaForCausalLM(_TwinBasisWorker, LlamaForCausalLM):
+class SpanLoRALlamaForCausalLM(_SpanLoRAWorker, LlamaForCausalLM):
     backbone_type = "llama"
+
+
+# Keep old architecture names loadable for previously produced checkpoints.
+TwinBasisQwen2ForCausalLM = SpanLoRAQwen2ForCausalLM
+TwinBasisLlamaForCausalLM = SpanLoRALlamaForCausalLM
